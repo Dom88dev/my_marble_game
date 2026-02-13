@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Responsive Marble Race</title>
+    <style>
+        body {
+            margin: 0; padding: 0;
+            background-color: #222; color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex; height: 100vh; overflow: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent; /* 모바일 터치 하이라이트 제거 */
+        }
+
+        /* === 사이드바 스타일 (Drawer) === */
+        #sidebar {
+            width: 340px; padding: 20px;
+            background-color: rgba(44, 62, 80, 0.95); /* 반투명 배경 */
+            backdrop-filter: blur(10px); /* 블러 효과 */
+            box-shadow: 2px 0 10px rgba(0,0,0,0.5);
+            display: flex; flex-direction: column; gap: 12px;
+            z-index: 100;
+            position: relative;
+            transition: transform 0.3s ease;
+        }
+
+        /* 모바일 대응 미디어 쿼리 */
+        @media (max-width: 768px) {
+            #sidebar {
+                position: absolute;
+                top: 0; left: 0; height: 100%;
+                width: 85%; /* 화면의 85% 차지 */
+                max-width: 320px;
+                transform: translateX(-100%); /* 기본적으로 숨김 */
+            }
+            #sidebar.open {
+                transform: translateX(0); /* 열림 */
+            }
+        }
+
+        h2 { margin: 0 0 5px 0; font-size: 1.2rem; color: #f1c40f; display: flex; justify-content: space-between; align-items: center;}
+
+        /* 닫기 버튼 (모바일용) */
+        #closeBtn {
+            background: none; border: none; color: #fff; font-size: 1.5rem; cursor: pointer;
+            display: none;
+        }
+        @media (max-width: 768px) { #closeBtn { display: block; } }
+
+        /* 메뉴 열기 버튼 (플로팅 버튼) */
+        #menuBtn {
+            position: absolute; top: 15px; left: 15px; z-index: 50;
+            background: rgba(52, 152, 219, 0.8); color: white;
+            border: none; padding: 10px 15px; border-radius: 20px;
+            font-weight: bold; cursor: pointer;
+            display: none; /* PC에서는 숨김 (사이드바가 항상 보임) */
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+        @media (max-width: 768px) { #menuBtn { display: block; } }
+
+        textarea {
+            width: 100%; height: 100px;
+            background: #444; border: 1px solid #555;
+            color: white; padding: 10px; box-sizing: border-box;
+            resize: vertical;
+        }
+
+        .radio-group {
+            display: flex; gap: 15px; background: #444; padding: 10px; border-radius: 5px; width: 100%; box-sizing: border-box;
+        }
+        .radio-item { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+
+        .control-group { display: flex; align-items: center; gap: 10px; }
+
+        button.action-btn {
+            padding: 12px; cursor: pointer; flex: 1;
+            background-color: #3498db; color: white; border: none;
+            font-weight: bold; border-radius: 4px;
+            transition: background 0.2s;
+        }
+        button.action-btn:hover { background-color: #2980b9; }
+        button#resetBtn { background-color: #e74c3c; flex: 0.4; }
+
+        #winner-display {
+            margin-top: 5px; padding: 15px;
+            background: #2c3e50; border: 2px solid #f1c40f;
+            border-radius: 8px; text-align: center;
+            display: none;
+            animation: popIn 0.5s ease;
+        }
+        @keyframes popIn { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+        #winner-title { font-size: 0.9rem; color: #bdc3c7; }
+        #winner-name { font-size: 1.6rem; font-weight: bold; color: #f1c40f; display: block; margin-top: 5px;}
+
+        #legend {
+            flex-grow: 1; overflow-y: auto;
+            border-top: 1px solid #555; padding-top: 10px;
+        }
+        .legend-item {
+            display: flex; align-items: center; gap: 10px;
+            margin-bottom: 5px; font-size: 0.9rem;
+        }
+        .color-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+
+        #canvas-container { flex-grow: 1; position: relative; cursor: crosshair; overflow: hidden;}
+
+        #shake-hint {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+            color: rgba(255,255,255,0.3); pointer-events: none; font-size: 0.8rem;
+            width: 100%; text-align: center;
+        }
+
+        /* 오버레이 (모바일 사이드바 열렸을 때 배경 어둡게) */
+        #overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 90;
+            display: none;
+        }
+        @media (max-width: 768px) {
+            #overlay.visible { display: block; }
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+</head>
+<body>
+
+<button id="menuBtn">⚙️ 설정</button>
+
+<div id="overlay"></div>
+
+<div id="sidebar">
+    <h2>
+        <span>🏆 마블 레이스</span>
+        <button id="closeBtn">✕</button>
+    </h2>
+    <div>
+            <textarea id="namesInput" placeholder="참가자 입력 (예: 철수*3)">
+목살 * 10
+삼겹 * 10
+            </textarea>
+    </div>
+
+    <div class="radio-group">
+        <label class="radio-item">
+            <input type="radio" name="gameMode" value="first">
+            <span>🥇 선착순</span>
+        </label>
+        <label class="radio-item">
+            <input type="radio" name="gameMode" value="last" checked>
+            <span>🐢 최후의 1인</span>
+        </label>
+    </div>
+
+    <div class="control-group">
+        <input type="checkbox" id="shuffleCheck" checked>
+        <label for="shuffleCheck">순서 섞기</label>
+    </div>
+
+    <div class="control-group">
+        <button id="startBtn" class="action-btn">START</button>
+        <button id="resetBtn" class="action-btn">RESET</button>
+    </div>
+
+    <div id="winner-display">
+        <div id="winner-title">WINNER</div>
+        <span id="winner-name">-</span>
+    </div>
+
+    <div id="legend"></div>
+</div>
+
+<div id="canvas-container">
+    <div id="shake-hint">터치하여 공 흔들기 (SHAKE)</div>
+</div>
+
+<script>
+    const Engine = Matter.Engine,
+          Render = Matter.Render,
+          Runner = Matter.Runner,
+          Bodies = Matter.Bodies,
+          Composite = Matter.Composite,
+          Events = Matter.Events,
+          World = Matter.World,
+          Body = Matter.Body,
+          Vector = Matter.Vector;
+
+    const engine = Engine.create();
+    const world = engine.world;
+
+    const container = document.getElementById('canvas-container');
+    const render = Render.create({
+        element: container,
+        engine: engine,
+        options: {
+            width: container.clientWidth,
+            height: container.clientHeight,
+            wireframes: false,
+            background: '#222'
+        }
+    });
+
+    Render.run(render);
+    const runner = Runner.create();
+    Runner.run(runner, engine);
+
+    let isGameRunning = false;
+    let winnerFound = false;
+    let totalBalls = 0;
+    let finishedBalls = 0;
+    let dropInterval;
+
+    // === UI 제어 (모바일 사이드바) ===
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('overlay');
+    const menuBtn = document.getElementById('menuBtn');
+    const closeBtn = document.getElementById('closeBtn');
+
+    function toggleSidebar(show) {
+        if (show) {
+            sidebar.classList.add('open');
+            overlay.classList.add('visible');
+        } else {
+            sidebar.classList.remove('open');
+            overlay.classList.remove('visible');
+        }
+    }
+
+    menuBtn.addEventListener('click', () => toggleSidebar(true));
+    closeBtn.addEventListener('click', () => toggleSidebar(false));
+    overlay.addEventListener('click', () => toggleSidebar(false));
+
+    // ==============================
+
+    function createMap() {
+        Composite.clear(world);
+        Engine.clear(engine);
+
+        // 모바일 대응: 캔버스 크기 재설정
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        render.canvas.width = width;
+        render.canvas.height = height;
+
+        const wallOptions = { isStatic: true, render: { fillStyle: '#555' } };
+        const pinOptions = { isStatic: true, render: { fillStyle: '#7f8c8d' }, restitution: 0.8 };
+
+        Composite.add(world, [
+            Bodies.rectangle(-30, height / 2, 60, height * 2, wallOptions),
+            Bodies.rectangle(width + 30, height / 2, 60, height * 2, wallOptions)
+        ]);
+
+        // 모바일 화면 비율에 맞춰 깔때기 높이 조정
+        const funnelY = height - (height * 0.2); // 하단 20% 지점
+        const funnelGap = width < 500 ? 50 : 60; // 좁은 화면에선 구멍 약간 줄임
+        const rampWidth = width * 0.7;
+
+        const leftRamp = Bodies.rectangle(
+            (width/2) - (rampWidth/2) - (funnelGap/2),
+            funnelY, rampWidth, 20,
+            { isStatic: true, angle: Math.PI/4, render: { fillStyle: '#f39c12' }, friction: 0 }
+        );
+
+        const rightRamp = Bodies.rectangle(
+            (width/2) + (rampWidth/2) + (funnelGap/2),
+            funnelY, rampWidth, 20,
+            { isStatic: true, angle: -Math.PI/4, render: { fillStyle: '#f39c12' }, friction: 0 }
+        );
+
+        Composite.add(world, [leftRamp, rightRamp]);
+
+        const rows = 12;
+        const gap = width < 500 ? 45 : 55; // 모바일에서는 핀 간격을 좁게
+        const startY = 80;
+
+        for (let row = 0; row < rows; row++) {
+            const cols = Math.floor(width / gap);
+            for (let col = 0; col <= cols; col++) {
+                const offset = (row % 2 === 0) ? 0 : gap / 2;
+                const x = (col * gap) + offset - (gap/2);
+                const y = startY + row * gap;
+
+                if (x < 30 || x > width - 30) continue;
+                if (y > funnelY - 100) {
+                    if (x < width * 0.25 || x > width * 0.75) continue;
+                }
+
+                // 모바일에서는 핀 크기를 조금 줄임
+                const radius = width < 500 ? 4 : 5;
+                const pin = Bodies.circle(x, y, radius, pinOptions);
+                Composite.add(world, pin);
+            }
+        }
+
+        const sensorHeight = 60;
+        const sensor = Bodies.rectangle(width / 2, height - sensorHeight/2, width * 2, sensorHeight, {
+            isStatic: true, isSensor: true, label: 'SENSOR',
+            render: { fillStyle: '#e74c3c', opacity: 0.5 }
+        });
+        Composite.add(world, sensor);
+    }
+
+    createMap();
+
+    Events.on(engine, 'beforeUpdate', () => {
+        if (!isGameRunning) return;
+
+        const bodies = Composite.allBodies(world);
+        const width = container.clientWidth;
+
+        bodies.forEach(body => {
+            if (body.label && body.label !== 'SENSOR' && !body.isStatic && !body.isFinished) {
+                const isOutOfBounds =
+                    body.position.x < -100 ||
+                    body.position.x > width + 100 ||
+                    body.position.y < -300;
+
+                if (isOutOfBounds) {
+                    Body.setPosition(body, { x: width / 2, y: 0 });
+                    Body.setVelocity(body, { x: 0, y: 0 });
+                }
+            }
+        });
+    });
+
+    container.addEventListener('mousedown', () => shakeBalls());
+    container.addEventListener('touchstart', () => shakeBalls()); // 모바일 터치 이벤트 추가
+
+    function shakeBalls() {
+        if (isGameRunning && !winnerFound) {
+            const bodies = Composite.allBodies(world);
+            bodies.forEach(body => {
+                if (!body.isStatic && body.label !== 'SENSOR') {
+                    const forceX = (Math.random() - 0.5) * 0.03;
+                    const forceY = -0.04;
+                    Body.applyForce(body, body.position, { x: forceX, y: forceY });
+                }
+            });
+        }
+    }
+
+    function handleWinner(ball, mode) {
+        const display = document.getElementById('winner-display');
+        const title = document.getElementById('winner-title');
+        const nameSpan = document.getElementById('winner-name');
+
+        const name = ball.label;
+        const color = ball.render.fillStyle;
+
+        display.style.display = 'block';
+        display.style.borderColor = color;
+        nameSpan.innerText = name;
+        nameSpan.style.color = color;
+
+        if (mode === 'first') title.innerText = "🥇 1등 (First Place)";
+        else title.innerText = "🐢 최후의 1인 (Last Survivor)";
+
+        engine.timing.timeScale = 0.15;
+
+        // 승리 시 사이드바를 열어 결과를 보여줌 (모바일 UX)
+        if (window.innerWidth <= 768) {
+            setTimeout(() => toggleSidebar(true), 500);
+        }
+    }
+
+    Events.on(engine, 'collisionStart', (event) => {
+        if (!isGameRunning || winnerFound) return;
+
+        const mode = document.querySelector('input[name="gameMode"]:checked').value;
+        const pairs = event.pairs;
+
+        for (let i = 0; i < pairs.length; i++) {
+            const bodyA = pairs[i].bodyA;
+            const bodyB = pairs[i].bodyB;
+
+            let ball = null;
+            if (bodyA.label === 'SENSOR') ball = bodyB;
+            else if (bodyB.label === 'SENSOR') ball = bodyA;
+
+            if (ball && ball.label !== 'SENSOR') {
+                if (mode === 'first') {
+                    winnerFound = true;
+                    handleWinner(ball, 'first');
+                }
+                else if (mode === 'last') {
+                    if (!ball.isFinished) {
+                        ball.isFinished = true;
+                        finishedBalls++;
+                        if (finishedBalls === totalBalls) {
+                            winnerFound = true;
+                            handleWinner(ball, 'last');
+                        } else {
+                            World.remove(world, ball);
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    document.getElementById('startBtn').addEventListener('click', () => {
+        // 모바일에서는 시작 시 사이드바 닫기
+        if (window.innerWidth <= 768) {
+            toggleSidebar(false);
+        }
+
+        winnerFound = false;
+        isGameRunning = true;
+        finishedBalls = 0;
+        totalBalls = 0;
+        engine.timing.timeScale = 1;
+        document.getElementById('winner-display').style.display = 'none';
+        createMap();
+
+        const rawText = document.getElementById('namesInput').value;
+        let names = [];
+        const lines = rawText.split('\n');
+        const pattern = /^(.+?)\s*[\*x]\s*(\d+)$/i;
+
+        lines.forEach(line => {
+            line = line.trim();
+            if (!line) return;
+            const match = line.match(pattern);
+            if (match) {
+                const count = parseInt(match[2]);
+                for(let i=1; i<=count; i++) names.push(`${match[1].trim()} #${i}`);
+            } else {
+                names.push(line);
+            }
+        });
+
+        if (names.length === 0) {
+            alert("참가자를 입력하세요!");
+            return;
+        }
+
+        if (document.getElementById('shuffleCheck').checked) {
+            for (let i = names.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [names[i], names[j]] = [names[j], names[i]];
+            }
+        }
+
+        totalBalls = names.length;
+        const legendEl = document.getElementById('legend');
+        legendEl.innerHTML = '';
+        let index = 0;
+        clearInterval(dropInterval);
+
+        const colors = ['#e74c3c', '#3498db', '#9b59b6', '#2ecc71', '#f1c40f', '#e67e22', '#1abc9c'];
+        const width = container.clientWidth;
+
+        dropInterval = setInterval(() => {
+            if (index >= names.length) {
+                clearInterval(dropInterval);
+                return;
+            }
+            const name = names[index];
+            const color = colors[index % colors.length];
+            const startX = (width / 2) + (Math.random() * 80 - 40);
+
+            // 모바일에서 공 크기 자동 조절
+            const ballRadius = width < 500 ? 9 : 11;
+
+            const ball = Bodies.circle(startX, -30, ballRadius, {
+                restitution: 0.7, friction: 0.001,
+                render: { fillStyle: color }, label: name, isFinished: false
+            });
+            Composite.add(world, ball);
+
+            const item = document.createElement('div');
+            item.className = 'legend-item';
+            item.innerHTML = `<div class="color-dot" style="background-color:${color}"></div> <span>${name}</span>`;
+            legendEl.appendChild(item);
+            legendEl.scrollTop = legendEl.scrollHeight;
+
+            index++;
+        }, 100);
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+        clearInterval(dropInterval);
+        engine.timing.timeScale = 1;
+        document.getElementById('winner-display').style.display = 'none';
+        document.getElementById('legend').innerHTML = '';
+        createMap();
+    });
+
+    // 창 크기 변경 시 맵 반응형 재설정
+    window.addEventListener('resize', () => {
+        createMap();
+    });
+
+</script>
+</body>
+</html>
